@@ -69,12 +69,22 @@ function claimWindowInfo(l, now) {
   return remaining > 0 ? { closed: false, remaining } : { closed: true };
 }
 
+function buildTime24(hour12, minute, ampm) {
+  if (!hour12 || minute === '' || !ampm) return '';
+  let h = parseInt(hour12, 10) % 12;
+  if (ampm === 'PM') h += 12;
+  return `${String(h).padStart(2, '0')}:${minute}`;
+}
+
+// Queue fairness: rank posts that share the same date + start time,
+// regardless of clinic name, in the order they were posted — mirrors
+// the same-day sort already applied to the Open/Looking For lists.
 function duplicateRank(listing, list) {
+  if (!listing.day || !listing.time) return null;
   const matches = list
     .filter(x => x.type === listing.type
-      && x.title.trim().toLowerCase() === listing.title.trim().toLowerCase()
       && x.day === listing.day
-      && x.time.trim().toLowerCase() === listing.time.trim().toLowerCase())
+      && x.time.trim() === listing.time.trim())
     .sort((a, b) => a.postedAt - b.postedAt);
   if (matches.length < 2) return null;
   return { rank: matches.findIndex(x => x.id === listing.id) + 1, total: matches.length };
@@ -113,6 +123,7 @@ export default function ClinicSwapBoard() {
   const [modalForm, setModalForm] = useState({ name: '', phone: '', email: '' });
   const [formError, setFormError] = useState('');
   const [subscribeMode, setSubscribeMode] = useState('join'); // 'join' | 'leave'
+  const [timeParts, setTimeParts] = useState({ hour12: '', minute: '', ampm: '' });
   const mailtoRef = useRef(null);
 
   useEffect(() => { load(); }, []);
@@ -190,6 +201,12 @@ export default function ClinicSwapBoard() {
     flash("You've been removed from new-spot alerts.");
   }
 
+  function updateTimePart(part, value) {
+    const next = { ...timeParts, [part]: value };
+    setTimeParts(next);
+    setForm(f => ({ ...f, time: buildTime24(next.hour12, next.minute, next.ampm) }));
+  }
+
   async function submitListing() {
     const missing = [];
     if (!form.title.trim()) missing.push('clinic name');
@@ -225,6 +242,7 @@ export default function ClinicSwapBoard() {
 
     setListings([rowToListing(data), ...listings]);
     setForm(emptyForm);
+    setTimeParts({ hour12: '', minute: '', ampm: '' });
     setShowForm(false);
     flash('Spot posted to the board.');
   }
@@ -447,10 +465,27 @@ export default function ClinicSwapBoard() {
               <input style={styles.input} type="date" value={form.day}
                 onChange={e=>setForm({...form,day:e.target.value})} />
             </label>
-            <label style={styles.label}>{form.type === 'want' ? 'Start time (leave blank if flexible)' : 'Start time *'}
-              <input style={styles.input} type="time" value={form.time}
-                onChange={e=>setForm({...form,time:e.target.value})} />
-            </label>
+            <div style={styles.label}>
+              <span>{form.type === 'want' ? 'Start time (leave blank if flexible)' : 'Start time *'}</span>
+              <div style={styles.timeSelectRow}>
+                <select style={styles.timeSelect} value={timeParts.hour12} onChange={e => updateTimePart('hour12', e.target.value)}>
+                  <option value="">HH</option>
+                  {Array.from({ length: 12 }, (_, i) => String(i + 1)).map(v => (
+                    <option key={v} value={v}>{v}</option>
+                  ))}
+                </select>
+                <select style={styles.timeSelect} value={timeParts.minute} onChange={e => updateTimePart('minute', e.target.value)}>
+                  <option value="">MM</option>
+                  <option value="00">00</option>
+                  <option value="30">30</option>
+                </select>
+                <select style={styles.timeSelect} value={timeParts.ampm} onChange={e => updateTimePart('ampm', e.target.value)}>
+                  <option value="">--</option>
+                  <option value="AM">AM</option>
+                  <option value="PM">PM</option>
+                </select>
+              </div>
+            </div>
           </div>
           <div style={styles.formRow}>
             <label style={styles.label}>Your name *
@@ -491,7 +526,7 @@ export default function ClinicSwapBoard() {
           return (
           <article key={l.id} style={styles.card}>
             {dup && (
-              <div style={styles.queueTag}>Posted {dup.rank === 1 ? '1st' : dup.rank === 2 ? '2nd' : dup.rank === 3 ? '3rd' : `${dup.rank}th`} of {dup.total} for this clinic — claim {dup.rank === 1 ? 'this one' : 'the earlier one'} first</div>
+              <div style={styles.queueTag}>Queue #{dup.rank} of {dup.total} for this time slot — earliest post claims first</div>
             )}
             <div style={styles.cardStrip}>
               <span style={styles.cardTitle}>
@@ -685,6 +720,8 @@ const styles = {
   formRow2: { display: 'flex', gap: 12 },
   label: { flex: 1, fontSize: 12, fontWeight: 700, letterSpacing: '0.04em', color: green, display: 'flex', flexDirection: 'column', gap: 4 },
   input: { border: `1.5px solid #cfd6ce`, borderRadius: 8, padding: '9px 10px', fontSize: 15, fontFamily: 'inherit', color: ink },
+  timeSelectRow: { display: 'flex', gap: 6 },
+  timeSelect: { flex: 1, border: `1.5px solid #cfd6ce`, borderRadius: 8, padding: '9px 6px', fontSize: 15, fontFamily: 'inherit', color: ink, background: '#fff' },
   submitBtn: { background: green, color: chalk, border: 'none', borderRadius: 8, padding: '11px 16px', fontWeight: 700, fontSize: 14, marginTop: 4 },
   formErrorText: { color: '#B04A2E', fontSize: 13, fontWeight: 700 },
   list: { maxWidth: 640, margin: '24px auto 0', padding: '0 20px', display: 'flex', flexDirection: 'column', gap: 16 },
