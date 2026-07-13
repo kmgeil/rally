@@ -4,7 +4,7 @@ import { supabase } from './supabaseClient';
 // Email used for the required post-claim notification
 const STACY_EMAIL = 'Stacy.Brown@midtown.com';
 
-const emptyForm = { type: 'offer', title: '', day: '', time: '', name: '', phone: '', email: '' };
+const emptyForm = { type: 'offer', title: '', day: '', time: '', name: '', phone: '', email: '', note: '' };
 
 function digitsOnly(s) { return (s || '').replace(/[^\d+]/g, ''); }
 
@@ -97,6 +97,7 @@ function rowToListing(row) {
     claimedEmail: row.claimed_email,
     notifyList: row.notify_list || [],
     postedAt: Number(row.posted_at),
+    note: row.note || '',
   };
 }
 
@@ -108,9 +109,10 @@ export default function ClinicSwapBoard() {
   const [tab, setTab] = useState('open');
   const [toast, setToast] = useState('');
   const [now, setNow] = useState(Date.now());
-  const [modal, setModal] = useState(null); // { type: 'claim' | 'waitlist' | 'remove', id }
+  const [modal, setModal] = useState(null); // { type: 'claim' | 'waitlist' | 'remove' | 'subscribe', id }
   const [modalForm, setModalForm] = useState({ name: '', phone: '', email: '' });
   const [formError, setFormError] = useState('');
+  const [subscribeMode, setSubscribeMode] = useState('join'); // 'join' | 'leave'
   const mailtoRef = useRef(null);
 
   useEffect(() => { load(); }, []);
@@ -150,6 +152,44 @@ export default function ClinicSwapBoard() {
     setTimeout(() => setToast(''), 2500);
   }
 
+  async function submitSubscribe() {
+    const email = modalForm.email.trim();
+    if (!email) {
+      flash('Enter an email.');
+      return;
+    }
+    const { error } = await supabase.from('subscribers').insert({ email });
+    if (error) {
+      if (error.code === '23505') {
+        flash("You're already signed up.");
+        closeModal();
+        return;
+      }
+      flash("Couldn't sign you up — check your connection.");
+      return;
+    }
+    closeModal();
+    flash("You'll get an email when new open spots are posted.");
+  }
+
+  async function submitUnsubscribe() {
+    const email = modalForm.email.trim();
+    if (!email) {
+      flash('Enter the email you signed up with.');
+      return;
+    }
+    const { error } = await supabase
+      .from('subscribers')
+      .delete()
+      .ilike('email', email);
+    if (error) {
+      flash("Couldn't unsubscribe — check your connection.");
+      return;
+    }
+    closeModal();
+    flash("You've been removed from new-spot alerts.");
+  }
+
   async function submitListing() {
     const missing = [];
     if (!form.title.trim()) missing.push('clinic name');
@@ -173,6 +213,7 @@ export default function ClinicSwapBoard() {
         posted_by: form.name.trim(),
         posted_phone: digitsOnly(form.phone) || null,
         posted_email: form.email.trim(),
+        note: form.note.trim() || null,
       })
       .select()
       .single();
@@ -191,6 +232,7 @@ export default function ClinicSwapBoard() {
   function openModal(type, id) {
     setModal({ type, id });
     setModalForm({ name: '', phone: '', email: '' });
+    setSubscribeMode('join');
   }
 
   function closeModal() {
@@ -319,7 +361,7 @@ export default function ClinicSwapBoard() {
         <div style={styles.headerInner}>
           <div style={styles.eyebrow}>CARDIO CLASS EXCHANGE</div>
           <h1 style={styles.h1}>Rally</h1>
-          <p style={styles.sub}>Can't make your clinic? Post the spot. Free slot open? Grab one. No more group texts.</p>
+          <p style={styles.sub}>First come, first served.</p>
         </div>
         <div style={styles.netLine} />
       </header>
@@ -331,6 +373,8 @@ export default function ClinicSwapBoard() {
           <li>Need a spot but yours is full? Tap "+ Post a spot" and choose "I'm looking for a spot" instead.</li>
           <li>See something you want? Tap "I'll take it" (or "I have this spot" under Looking For), enter your info, and confirm.</li>
           <li>Confirming a claim tries to auto-open an email to Stacy. If it doesn't pop up, use the "Email Stacy" button on the card instead — some phones block auto-opening email apps.</li>
+          <li>Want a heads up the moment a new spot opens? Tap "🔔 Get alerts" and enter your email.</li>
+          <li>Want to stop getting alerts? Tap "🔔 Get alerts" again and choose "Unsubscribe instead."</li>
           <li>Check back on Open and Looking For — listings disappear on their own once the clinic starts, no need to remove them yourself.</li>
         </ol>
       </div>
@@ -368,9 +412,14 @@ export default function ClinicSwapBoard() {
             CLAIMED · {claimed.length}
           </button>
         </div>
-        <button style={styles.postBtn} onClick={() => { setShowForm(s => !s); setFormError(''); }}>
-          {showForm ? 'Cancel' : '+ Post a spot'}
-        </button>
+        <div style={styles.controlsRight}>
+          <button style={styles.subscribeBtn} onClick={() => openModal('subscribe', null)}>
+            🔔 Get alerts
+          </button>
+          <button style={styles.postBtn} onClick={() => { setShowForm(s => !s); setFormError(''); }}>
+            {showForm ? 'Cancel' : '+ Post a spot'}
+          </button>
+        </div>
       </div>
 
       {showForm && (
@@ -416,6 +465,10 @@ export default function ClinicSwapBoard() {
           <label style={styles.label}>Your email *
             <input style={styles.input} type="email" placeholder="kristen@email.com" value={form.email}
               onChange={e=>setForm({...form,email:e.target.value})} />
+          </label>
+          <label style={styles.label}>Note (optional)
+            <textarea style={{...styles.input, height: 60, resize: 'vertical'}} placeholder="Level 4.0+, coach is Marco"
+              value={form.note} onChange={e=>setForm({...form,note:e.target.value})} />
           </label>
           {formError && <div style={styles.formErrorText}>{formError}</div>}
           <button type="button" style={styles.submitBtn} onClick={submitListing}>Post to board</button>
@@ -467,6 +520,7 @@ export default function ClinicSwapBoard() {
                   <div style={styles.countdown}>Claim by: {formatCountdown(info.remaining)} (1 hr before start)</div>
                 );
               })()}
+              {l.note && <div style={styles.note}>{l.note}</div>}
               <div style={styles.postedBy}>Posted by {l.postedBy}</div>
               {l.status === 'claimed' && (
                 <div style={styles.claimedByLine}>Claimed by {l.claimedBy}</div>
@@ -533,6 +587,31 @@ export default function ClinicSwapBoard() {
                   <button style={styles.modalConfirmBtn} onClick={confirmRemove}>Remove</button>
                 </div>
               </>
+            ) : modal.type === 'subscribe' ? (
+              <div>
+                <div style={styles.modalTitle}>
+                  {subscribeMode === 'join' ? 'Get notified of new open spots' : 'Unsubscribe from alerts'}
+                </div>
+                <p style={styles.modalSubtext}>
+                  {subscribeMode === 'join'
+                    ? "We'll email you whenever someone posts a new open class. No spam, no login."
+                    : "Enter the email you signed up with and we'll take you off the list."}
+                </p>
+                <label style={styles.label}>Your email
+                  <input style={styles.input} type="email" autoFocus value={modalForm.email}
+                    onChange={e => setModalForm({ ...modalForm, email: e.target.value })} />
+                </label>
+                <button type="button" style={styles.modeSwitchLink}
+                  onClick={() => setSubscribeMode(m => m === 'join' ? 'leave' : 'join')}>
+                  {subscribeMode === 'join' ? 'Already signed up? Unsubscribe instead' : 'Not signed up yet? Sign up instead'}
+                </button>
+                <div style={styles.modalActions}>
+                  <button type="button" style={styles.modalCancelBtn} onClick={closeModal}>Cancel</button>
+                  <button type="button" style={styles.modalConfirmBtn} onClick={subscribeMode === 'join' ? submitSubscribe : submitUnsubscribe}>
+                    {subscribeMode === 'join' ? 'Sign me up' : 'Remove me'}
+                  </button>
+                </div>
+              </div>
             ) : (
               <div>
                 <div style={styles.modalTitle}>
@@ -589,6 +668,10 @@ const styles = {
   rulesTitle: { fontSize: 11, fontWeight: 800, letterSpacing: '0.1em', color: green, marginBottom: 8 },
   rulesList: { margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, color: '#3a3f34', lineHeight: 1.4 },
   controls: { maxWidth: 640, margin: '20px auto 0', padding: '0 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' },
+  controlsRight: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
+  subscribeBtn: { background: 'transparent', color: green, border: `2px solid ${green}`, borderRadius: 999, padding: '9px 14px', fontWeight: 700, fontSize: 13 },
+  modalSubtext: { fontSize: 12.5, color: '#6b7568', margin: '0 0 6px', lineHeight: 1.4 },
+  modeSwitchLink: { background: 'transparent', border: 'none', color: blue, fontSize: 12.5, textDecoration: 'underline', padding: '4px 0', textAlign: 'left' },
   tabs: { display: 'flex', gap: 6 },
   tab: { border: `2px solid ${green}`, background: 'transparent', color: green, borderRadius: 999, padding: '8px 16px', fontSize: 12, fontWeight: 700, letterSpacing: '0.06em' },
   tabActive: { background: green, color: chalk },
