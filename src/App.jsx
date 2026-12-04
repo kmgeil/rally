@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from './supabaseClient';
 
-const emptyForm = { type: 'offer', title: '', day: '', time: '', name: '', phone: '', email: '', note: '' };
+const emptyForm = { type: 'offer', title: '', day: '', time: '', name: '', phone: '', note: '' };
 
 function digitsOnly(s) { return (s || '').replace(/[^\d+]/g, ''); }
 
@@ -107,11 +107,9 @@ function rowToListing(row) {
     time: row.time || '',
     postedBy: row.posted_by,
     postedPhone: row.posted_phone || '',
-    postedEmail: row.posted_email || '',
     status: row.status,
     claimedBy: row.claimed_by,
     claimedPhone: row.claimed_phone,
-    claimedEmail: row.claimed_email,
     notifyList: row.notify_list || [],
     postedAt: Number(row.posted_at),
     note: row.note || '',
@@ -219,7 +217,6 @@ export default function ClinicSwapBoard() {
     if (form.type === 'offer' && !form.day) missing.push('day');
     if (form.type === 'offer' && !form.time) missing.push('start time');
     if (!form.name.trim()) missing.push('your name');
-    if (!form.email.trim()) missing.push('your email');
     if (missing.length) {
       setFormError(`Missing: ${missing.join(', ')}.`);
       return;
@@ -235,7 +232,6 @@ export default function ClinicSwapBoard() {
         time: form.time.trim() || null,
         posted_by: form.name.trim(),
         posted_phone: digitsOnly(form.phone) || null,
-        posted_email: form.email.trim(),
         note: form.note.trim() || null,
       })
       .select()
@@ -264,13 +260,12 @@ export default function ClinicSwapBoard() {
   }
 
   async function submitClaim() {
-    if (!modalForm.name || !modalForm.email) {
-      flash('Fill in name and email.');
+    if (!modalForm.name.trim()) {
+      flash('Fill in your name.');
       return;
     }
     const claimedBy = modalForm.name.trim();
     const claimedPhone = digitsOnly(modalForm.phone);
-    const claimedEmail = modalForm.email.trim();
 
     const { error } = await supabase
       .from('listings')
@@ -278,7 +273,6 @@ export default function ClinicSwapBoard() {
         status: 'claimed',
         claimed_by: claimedBy,
         claimed_phone: claimedPhone || null,
-        claimed_email: claimedEmail,
       })
       .eq('id', modal.id);
 
@@ -289,7 +283,7 @@ export default function ClinicSwapBoard() {
 
     setListings(listings.map(l =>
       l.id === modal.id
-        ? { ...l, status: 'claimed', claimedBy, claimedPhone, claimedEmail }
+        ? { ...l, status: 'claimed', claimedBy, claimedPhone }
         : l
     ));
 
@@ -326,7 +320,7 @@ export default function ClinicSwapBoard() {
     }
     const l = listings.find(x => x.id === id);
     setListings(listings.map(x =>
-      x.id === id ? { ...x, status: 'open', claimedBy: null, claimedPhone: null, claimedEmail: null } : x
+      x.id === id ? { ...x, status: 'open', claimedBy: null, claimedPhone: null } : x
     ));
     if (l && l.notifyList && l.notifyList.length) {
       flash(`Reopened — ${l.notifyList.length} waiting. Text them from the card.`);
@@ -495,10 +489,6 @@ export default function ClinicSwapBoard() {
             <input style={styles.input} type="tel" placeholder="(312) 555-0134" value={form.phone}
               onChange={e=>setForm({...form,phone:e.target.value})} />
           </label>
-          <label style={styles.label}>Your email *
-            <input style={styles.input} type="email" placeholder="kristen@email.com" value={form.email}
-              onChange={e=>setForm({...form,email:e.target.value})} />
-          </label>
           <label style={styles.label}>Note (optional)
             <textarea style={{...styles.input, height: 60, resize: 'vertical'}} placeholder="Level 4.0+, coach is Marco"
               value={form.note} onChange={e=>setForm({...form,note:e.target.value})} />
@@ -652,12 +642,6 @@ export default function ClinicSwapBoard() {
                   <input style={styles.input} type="tel" value={modalForm.phone}
                     onChange={e => setModalForm({ ...modalForm, phone: e.target.value })} />
                 </label>
-                {modal.type === 'claim' && (
-                  <label style={styles.label}>Your email
-                    <input style={styles.input} type="email" value={modalForm.email}
-                      onChange={e => setModalForm({ ...modalForm, email: e.target.value })} />
-                  </label>
-                )}
                 <div style={styles.modalActions}>
                   <button type="button" style={styles.modalCancelBtn} onClick={closeModal}>Cancel</button>
                   <button type="button" style={styles.modalConfirmBtn} onClick={modal.type === 'claim' ? submitClaim : submitWaitlist}>
