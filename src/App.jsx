@@ -1,12 +1,19 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { supabase } from './supabaseClient';
-
-// Email used for the required post-claim notification
-const STACY_EMAIL = 'Stacy.Brown@midtown.com';
 
 const emptyForm = { type: 'offer', title: '', day: '', time: '', name: '', phone: '', email: '', note: '' };
 
 function digitsOnly(s) { return (s || '').replace(/[^\d+]/g, ''); }
+
+// Prefilled text from the person who claimed a spot to the person who posted it.
+// "?&body=" works on both iOS and Android.
+function claimTextHref(listing) {
+  const when = `${listing.title} on ${formatDate(listing.day)} at ${formatTime(listing.time)}`;
+  const body = listing.type === 'want'
+    ? `Hi ${listing.postedBy}, I have a spot for you in ${when}. I marked it on Rally. Thanks!`
+    : `Hi ${listing.postedBy}, I claimed your spot in ${when} through Rally. Thanks!`;
+  return `sms:${listing.postedPhone}?&body=${encodeURIComponent(body)}`;
+}
 
 function formatDate(dateStr) {
   if (!dateStr) return 'Flexible date';
@@ -124,7 +131,6 @@ export default function ClinicSwapBoard() {
   const [formError, setFormError] = useState('');
   const [subscribeMode, setSubscribeMode] = useState('join'); // 'join' | 'leave'
   const [timeParts, setTimeParts] = useState({ hour12: '', minute: '', ampm: '' });
-  const mailtoRef = useRef(null);
 
   useEffect(() => { load(); }, []);
   useEffect(() => {
@@ -160,7 +166,7 @@ export default function ClinicSwapBoard() {
 
   function flash(msg) {
     setToast(msg);
-    setTimeout(() => setToast(''), 2500);
+    setTimeout(() => setToast(''), 5000);
   }
 
   async function submitSubscribe() {
@@ -262,7 +268,6 @@ export default function ClinicSwapBoard() {
       flash('Fill in name and email.');
       return;
     }
-    const listing = listings.find(l => l.id === modal.id);
     const claimedBy = modalForm.name.trim();
     const claimedPhone = digitsOnly(modalForm.phone);
     const claimedEmail = modalForm.email.trim();
@@ -288,16 +293,11 @@ export default function ClinicSwapBoard() {
         : l
     ));
 
-    if (listing) {
-      const ccEmail = listing.type === 'want' ? claimedEmail : (listing.postedEmail || '');
-      const mailto = `mailto:${STACY_EMAIL}?cc=${encodeURIComponent(ccEmail)}&subject=${encodeURIComponent('Clinic spot claimed: ' + listing.title)}&body=${encodeURIComponent(`Hi Stacy,\n\n${claimedBy} is taking the spot in "${listing.title}" on ${formatDate(listing.day)} at ${formatTime(listing.time)}, originally posted by ${listing.postedBy}.\n\nThanks!`)}`;
-      if (mailtoRef.current) {
-        mailtoRef.current.href = mailto;
-        mailtoRef.current.click();
-      }
-    }
+    const listing = listings.find(l => l.id === modal.id);
     closeModal();
-    flash('Spot claimed — check your email app to send Stacy the notice.');
+    flash(listing?.postedPhone
+      ? `Spot claimed! Tap "Text ${listing.postedBy}" to let them know.`
+      : 'Spot claimed!');
   }
 
   function cancel(id) {
@@ -390,7 +390,6 @@ export default function ClinicSwapBoard() {
           <li>Can't make your clinic? Tap "+ Post a spot," choose "I have a spot to give," and fill it in.</li>
           <li>Need a spot but yours is full? Tap "+ Post a spot" and choose "I'm looking for a spot" instead.</li>
           <li>See something you want? Tap "I'll take it" (or "I have this spot" under Looking For), enter your info, and confirm.</li>
-          <li>Confirming a claim tries to auto-open an email to Stacy. If it doesn't pop up, use the "Email Stacy" button on the card instead — some phones block auto-opening email apps.</li>
           <li>Want a heads up the moment a new spot opens? Tap "🔔 Get alerts" and enter your email.</li>
           <li>Want to stop getting alerts? Tap "🔔 Get alerts" again and choose "Unsubscribe instead."</li>
           <li>Check back on Open and Looking For — listings disappear on their own once the clinic starts, no need to remove them yourself.</li>
@@ -400,7 +399,6 @@ export default function ClinicSwapBoard() {
       <div style={styles.rulesBox}>
         <div style={styles.rulesTitle}>House rules</div>
         <ul style={styles.rulesList}>
-          <li>Once you claim a spot, <strong>it is your responsibility to email Stacy Brown and cc the person whose spot you're taking</strong> — that's what makes the swap official. Confirming a claim tries to do this automatically; if your email app doesn't open, tap "Email Stacy" on the card to send it manually.</li>
           <li>Please claim spots in the order they were posted (check the queue note on the card).</li>
           <li>Can't make it after all? Reopen or remove your listing ASAP so someone else can grab it.</li>
           <li>Listings disappear on their own once the clinic starts — no need to clean up old posts.</li>
@@ -588,14 +586,8 @@ export default function ClinicSwapBoard() {
                 )
               ) : (
                 <>
-                  {l.postedPhone && <a href={`sms:${l.postedPhone}`} style={styles.textLink}>Text {l.postedBy}</a>}
+                  {l.postedPhone && <a href={claimTextHref(l)} style={styles.textLink}>Text {l.postedBy}</a>}
                   {l.claimedPhone && <a href={`sms:${l.claimedPhone}`} style={styles.textLink}>Text {l.claimedBy}</a>}
-                  <a
-                    href={`mailto:${STACY_EMAIL}?cc=${encodeURIComponent(l.type === 'want' ? (l.claimedEmail || '') : (l.postedEmail || ''))}&subject=${encodeURIComponent('Clinic spot claimed: ' + l.title)}&body=${encodeURIComponent(`Hi Stacy,\n\n${l.claimedBy} is taking the spot in "${l.title}" on ${formatDate(l.day)} at ${formatTime(l.time)}, originally posted by ${l.postedBy}.\n\nThanks!`)}`}
-                    style={styles.emailLink}
-                  >
-                    Email Stacy
-                  </a>
                   {l.type !== 'want' && (
                     <>
                       <button style={styles.textBtn} onClick={() => openModal('waitlist', l.id)}>Notify me</button>
@@ -669,7 +661,7 @@ export default function ClinicSwapBoard() {
                 <div style={styles.modalActions}>
                   <button type="button" style={styles.modalCancelBtn} onClick={closeModal}>Cancel</button>
                   <button type="button" style={styles.modalConfirmBtn} onClick={modal.type === 'claim' ? submitClaim : submitWaitlist}>
-                    {modal.type === 'claim' ? 'Confirm & email Stacy' : 'Join waitlist'}
+                    {modal.type === 'claim' ? 'Confirm claim' : 'Join waitlist'}
                   </button>
                 </div>
               </div>
@@ -679,7 +671,6 @@ export default function ClinicSwapBoard() {
       )}
 
       {toast && <div style={styles.toast}>{toast}</div>}
-      <a ref={mailtoRef} href="#" target="_blank" rel="noopener noreferrer" style={{ display: 'none' }} aria-hidden="true">Stacy email trigger</a>
     </div>
   );
 }
@@ -746,7 +737,6 @@ const styles = {
   claimBtn: { background: ball, color: ink, border: 'none', borderRadius: 8, padding: '9px 16px', fontWeight: 700, fontSize: 13.5, flex: 1 },
   textBtn: { background: 'transparent', border: 'none', color: '#8a8f83', fontSize: 13, textDecoration: 'underline', padding: '9px 4px' },
   textLink: { color: blue, fontSize: 13.5, fontWeight: 700, textDecoration: 'none', border: `1.5px solid ${blue}`, borderRadius: 999, padding: '7px 14px' },
-  emailLink: { color: ink, fontSize: 13.5, fontWeight: 700, textDecoration: 'none', border: `1.5px solid ${ink}`, borderRadius: 999, padding: '7px 14px' },
   waitlistBox: { marginTop: 8, background: '#F2F6F9', border: `1px solid #d8e3ea`, borderRadius: 8, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 4 },
   waitlistTitle: { fontSize: 12, fontWeight: 700, color: blue },
   waitlistLink: { fontSize: 13, color: blue, textDecoration: 'underline', width: 'fit-content' },
